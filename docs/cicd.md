@@ -26,6 +26,8 @@ Check these before the first run:
   - allows routes from the `shopverse` namespace (`allowedRoutes.namespaces.from: Selector` with label `shopverse.io/gateway-access: "true"`, or `All`),
   - redirects HTTP to HTTPS. That redirect belongs on the Gateway, not in this chart.
 - [ ] **DNS** records for `dev.kmanavar.online` and `kmanavar.online` pointing to each Gateway's load balancer.
+
+  [docs/gateway-api.md](gateway-api.md) covers the Gateway, certificate, and DNS items step by step (AWS Load Balancer Controller + ACM + Route 53), using [`k8s/gateway/gateway.yaml`](../k8s/gateway/gateway.yaml).
 - [ ] **External Secrets Operator** installed on both clusters (provides `external-secrets.io/v1`).
 - [ ] **RDS for MySQL** for each environment, with a database named `shopverse` and the master credentials stored in Secrets Manager (RDS-managed secret, JSON keys `username` and `password`).
 - [ ] The RDS security group allows port 3306 from the EKS nodes or pods.
@@ -229,9 +231,9 @@ kubectl auth can-i create deployments -n default   --as=ci --as-group=shopverse-
 | `DB_HOST` | RDS endpoint | `app-dev-shopverse.xxxx.us-east-1.rds.amazonaws.com` |
 | `RDS_SECRET_NAME` | Name or ARN of the RDS-managed secret | `rds!db-1a2b3c4d-...` |
 | `SECRETS_ROLE_ARN` | ESO reader role from step 2 | `arn:aws:iam::123456789012:role/shopverse-secrets-dev` |
-| `GATEWAY_NAME` | Gateway the HTTPRoute attaches to | `main-gateway` |
+| `GATEWAY_NAME` | Gateway the HTTPRoute attaches to | `public-gateway` |
 | `GATEWAY_NAMESPACE` | Namespace of that Gateway | `gateway-system` |
-| `GATEWAY_SECTION` | *(optional)* listener name to attach to | `https` |
+| `GATEWAY_SECTION` | Listener name to attach to. Set it to `https` with `k8s/gateway/gateway.yaml`. | `https` |
 
 None of these are secret. GitHub needs **no secrets** at all for this pipeline. The database password and JWT key stay in Secrets Manager and never pass through GitHub.
 
@@ -242,6 +244,36 @@ None of these are secret. GitHub needs **no secrets** at all for this pipeline. 
 
 ---
 
+## 5a. Self-hosted runner (private EKS endpoint)
+The clusters' API endpoints are private, so GitHub-hosted runners can't reach them. The deploy job in `deploy-env.yaml` runs on a self-hosted runner inside the VPC. CI (`ci.yaml`) still uses GitHub-hosted runners.
+The job selects the runner with the labels `self-hosted`, `linux` and `shopverse-<environment>` (`shopverse-dev`, `shopverse-prod`). One runner can carry both labels if it can reach both clusters.
+### Requirements
+- **Host:** a Linux EC2 instance (x64 or arm64, 2 vCPU, 4 GB RAM, 30 GB disk) in a private subnet of the cluster's VPC. Use one runner per VPC if dev and prod are in different VPCs.
+- **Software:** Docker, AWS CLI v2, git, curl, gzip. Helm and kubectl are installed by the workflow.
+- **Docker access:** the runner user must be in the `docker` group.
+- **Network, inbound to the EKS API:** the cluster security group allows TCP 443 from the runner's security group.
+- **Network, outbound:** `github.com`, `*.actions.githubusercontent.com`, `api.github.com`, the ECR and STS endpoints, `get.helm.sh`, `dl.k8s.io`, and the public hostnames (the smoke test calls `https://<hostname>`). A NAT gateway or VPC endpoints cover this.
+- **AWS credentials:** none needed on the instance. The workflow still assumes `AWS_ROLE_ARN` through GitHub OIDC, so steps 1 and 3 stay the same. Keep the instance role minimal (for example SSM access only).
+### Install
+1. In GitHub, go to **Settings > Actions > Runners > New self-hosted runner**, pick Linux, and copy the download and `config.sh` commands it shows.
+2. On the instance, run them with the labels added:
+   ```bash
+   ./config.sh --url https://github.com/<ORG>/<REPO> --token <TOKEN> \
+     --labels linux,shopverse-dev,shopverse-prod --name shopverse-deploy-1 --unattended
+   sudo ./svc.sh install && sudo ./svc.sh start
+   ```
+3. Check that the runner shows as **Idle** in GitHub, then verify cluster access as the runner user:
+   ```bash
+   aws eks describe-cluster --name <CLUSTER> --query cluster.resourcesVpcConfig.endpointPublicAccess
+   curl -sk -o /dev/null -w "%{http_code}\n" "$(aws eks describe-cluster --name <CLUSTER> --query cluster.endpoint --output text)/healthz"   # 401 or 403 means the API is reachable
+   docker info > /dev/null && echo docker ok
+   ```
+### Security
+- Use the runner only with a **private** repository. On a public repo, a pull request from a fork could run code on it.
+- The runner executes the deploy job for both environments. The `prod` Environment's required reviewers still gate prod jobs.
+- Don't give the instance role cluster or ECR permissions. The OIDC deploy roles carry those.
+- Keep the runner updated. It self-updates by default. Patch the OS regularly.
+---
 ## 6. First run
 
 1. Merge to `main`, or start **Actions > CD > Run workflow**.

@@ -19,7 +19,7 @@ https://youtu.be/XQrJrf6pUvk?si=XGsLPOm6YC1AEJFk
                     Internet (HTTPS)
                           |
               +-----------v------------+
-              | Gateway (Gateway API)  |   managed by the infra repo
+              | Gateway (Gateway API)  |   ALB via AWS Load Balancer Controller (k8s/gateway/)
               +-----------+------------+
                           |  HTTPRoute (this repo's Helm chart)
             +-------------+--------------+
@@ -117,7 +117,7 @@ DB_HOST=localhost DB_USER=shopverse DB_PASSWORD=shopverse123 DB_NAME=shopverse g
 
 ## Deployment to AWS EKS (GitHub Actions)
 
-The infrastructure (VPC, EKS clusters, RDS, ECR, OIDC roles, Gateway) is created by the separate infra repo. This repo only builds the application and deploys it with Helm.
+The infrastructure (VPC, EKS clusters, RDS, ECR, OIDC roles) is created by the separate infra repo. The shared Gateway is set up once per cluster from this repo ([docs/gateway-api.md](docs/gateway-api.md)). The pipeline builds the application and deploys it with Helm.
 
 ```
 pull request  ->  CI: Go vet/test, frontend lint/build, Helm lint, image build + Trivy scan
@@ -134,7 +134,9 @@ push to main  ->  CI  ->  dev (automatic)  ->  prod (waits for approval)
 | CD | [.github/workflows/cd.yaml](.github/workflows/cd.yaml) | `main` -> dev -> prod |
 | Deploy environment | [.github/workflows/deploy-env.yaml](.github/workflows/deploy-env.yaml) | Reusable: push or promote images, `helm upgrade`, smoke test |
 
-**One-time setup** (GitHub Environments, variables, EKS access entries, RBAC, Secrets Manager, IAM): see [docs/cicd.md](docs/cicd.md).
+**One-time setup:**
+- [docs/gateway-api.md](docs/gateway-api.md): Gateway API, AWS Load Balancer Controller, ACM certificate, and Route 53 DNS on each cluster
+- [docs/cicd.md](docs/cicd.md): GitHub Environments and variables, EKS access entries, RBAC, Secrets Manager, IAM
 
 ### Check a deployment
 
@@ -325,11 +327,15 @@ shopverse/
 │       └── pdb.yaml                 # PodDisruptionBudgets (when replicas > 1)
 ├── k8s/bootstrap/
 │   └── deployer-rbac.yaml       # One-time: namespace + least-privilege RBAC for CI
+├── k8s/gateway/
+│   └── gateway.yaml             # One-time: GatewayClass, Gateway (ALB), HTTP->HTTPS redirect
 ├── .github/workflows/
 │   ├── ci.yaml                  # PR checks; called by CD
 │   ├── cd.yaml                  # main -> dev -> prod (approval)
 │   └── deploy-env.yaml          # Reusable per-environment deploy
-├── docs/cicd.md                 # One-time CI/CD + cluster setup
+├── docs/
+│   ├── gateway-api.md           # One-time Gateway API / ALB / TLS / DNS setup
+│   └── cicd.md                  # One-time CI/CD + cluster setup
 ├── docker-compose.yml           # Local development (includes a local MySQL)
 └── README.md
 ```

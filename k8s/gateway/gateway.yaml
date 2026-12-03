@@ -1,0 +1,105 @@
+# Shared public Gateway for one EKS cluster (apply once on dev, once on prod).
+# Implemented by the AWS Load Balancer Controller, which creates an
+# internet-facing ALB for this Gateway.
+#
+# Apply with the environment's ACM certificate ARN filled in:
+#   export ACM_CERT_ARN=arn:aws:acm:<region>:<account>:certificate/<id>
+#   envsubst '$ACM_CERT_ARN' < k8s/gateway/gateway.yaml | kubectl apply -f -
+#
+# See docs/gateway-api.md for the full setup.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway-system
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: aws-alb
+spec:
+  controllerName: gateway.k8s.aws/alb
+---
+# Default target group settings for every Service behind this Gateway.
+# "ip" mode sends traffic straight to pod IPs, so the app Services can stay
+# ClusterIP (the default "instance" mode would need NodePort Services).
+apiVersion: gateway.k8s.aws/v1
+kind: TargetGroupConfiguration
+metadata:
+  name: default-ip-targets
+  namespace: gateway-system
+spec:
+  defaultConfiguration:
+    targetType: ip
+    healthCheckConfig:
+      healthCheckPath: /health
+      healthCheckProtocol: HTTP
+      healthCheckInterval: 15
+      healthyThresholdCount: 2
+      unhealthyThresholdCount: 3
+---
+apiVersion: gateway.k8s.aws/v1
+kind: LoadBalancerConfiguration
+metadata:
+  name: public-alb
+  namespace: gateway-system
+spec:
+  scheme: internet-facing
+  defaultTargetGroupConfiguration:
+    name: default-ip-targets
+  listenerConfigurations:
+    - protocolPort: HTTPS:443
+      defaultCertificate: ${ACM_CERT_ARN}
+      sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public-gateway
+  namespace: gateway-system
+spec:
+  gatewayClassName: aws-alb
+  infrastructure:
+    parametersRef:
+      group: gateway.k8s.aws
+      kind: LoadBalancerConfiguration
+      name: public-alb
+  listeners:
+    # Port 80 only redirects to HTTPS. Only routes in this namespace
+    # (the redirect below) can attach to it.
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+    # Port 443 serves the app. Only namespaces with this label can attach
+    # routes; k8s/bootstrap/deployer-rbac.yaml labels "shopverse".
+    # The certificate comes from LoadBalancerConfiguration above, because
+    # the controller does not support tls.certificateRefs.
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              shopverse.io/gateway-access: "true"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: http-to-https-redirect
+  namespace: gateway-system
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: public-gateway
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

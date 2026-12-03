@@ -1,0 +1,50 @@
+name: CD
+
+# main -> CI (test, build, scan) -> dev (automatic) -> prod (manual approval)
+#
+# The same image (same git SHA, built and scanned once) moves through every
+# stage. Prod never rebuilds: it copies the dev image into the prod repositories.
+# The approval gate is configured on the "prod" GitHub Environment
+# (Settings > Environments > prod > Required reviewers).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yaml
+
+  dev:
+    name: Dev
+    needs: ci
+    uses: ./.github/workflows/deploy-env.yaml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: dev
+      hostname: dev.kmanavar.online
+      image-source: artifact
+      frontend-repo: app-dev-shopverse-frontend
+      backend-repo: app-dev-shopverse-backend
+
+  prod:
+    name: Prod
+    needs: dev
+    uses: ./.github/workflows/deploy-env.yaml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: prod
+      hostname: kmanavar.online
+      image-source: promote
+      source-frontend-repo: app-dev-shopverse-frontend
+      source-backend-repo: app-dev-shopverse-backend
+      frontend-repo: app-prod-shopverse-frontend
+      backend-repo: app-prod-shopverse-backend

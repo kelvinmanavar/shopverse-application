@@ -13,3 +13,5 @@ secrets:
 httpRoute:
   hostnames:
     - dev.kmanavar.online
+database:
+  name: appdb

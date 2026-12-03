@@ -1,0 +1,32 @@
+On Bastion host:
+----------------
+sudo dnf install -y curl unzip jq git
+
+If AWS CLI v2 not available then:
+
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip
+unzip awscliv2.zip
+sudo ./aws/install
+aws --version
+
+Install kubectl:
+-   Use a version within one minor version of the cluster.
+
+K8S_VER=v1.30.0   # match your cluster version
+curl -LO "https://dl.k8s.io/release/${K8S_VER}/bin/linux/amd64/kubectl"
+curl -LO "https://dl.k8s.io/release/${K8S_VER}/bin/linux/amd64/kubectl.sha256"
+echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+kubectl version --client
+
+Helm (optional):
+
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+helm version
+
+eksctl (optional):
+
+curl -sL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_Linux_amd64.tar.gz" | tar xz -C /tmp
+sudo mv /tmp/eksctl /usr/local/bin
+eksctl version
+
