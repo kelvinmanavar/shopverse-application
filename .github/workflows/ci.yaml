@@ -1,0 +1,141 @@
+name: CI
+
+# Runs on every pull request. Also called by cd.yaml on pushes to main, where
+# the scanned images are uploaded as artifacts and later pushed to ECR as-is.
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Check go.mod / go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+  frontend:
+    name: Frontend (React)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npx eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0 --config .eslintrc.cjs
+
+      - name: Build
+        run: npm run build
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      - name: Lint and render for each environment
+        working-directory: helm/shopverse
+        env:
+          # Placeholder values so required fields render; real values come from
+          # GitHub Environment variables at deploy time.
+          PLACEHOLDERS: >-
+            frontend.image=example/frontend:ci,backend.image=example/backend:ci,database.host=db.example.internal,secrets.region=us-east-1,secrets.serviceAccount.roleArn=arn:aws:iam::000000000000:role/ci,secrets.rds.secretName=ci-rds-secret,httpRoute.gateway.name=ci-gateway,httpRoute.gateway.namespace=ci-gateway
+        run: |
+          for env in dev prod; do
+            echo "::group::$env"
+            helm lint . -f "values-${env}.yaml" --set-string "$PLACEHOLDERS"
+            helm template shopverse . -n shopverse -f "values-${env}.yaml" --set-string "$PLACEHOLDERS" > /dev/null
+            echo "::endgroup::"
+          done
+
+  images:
+    name: Image (${{ matrix.component }})
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [frontend, backend]
+    env:
+      IMAGE: shopverse-${{ matrix.component }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --pull -t "$IMAGE" "./${{ matrix.component }}"
+
+      # This job has no cloud credentials and no id-token permission, so the
+      # third-party scanner cannot reach AWS.
+      - name: Scan image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Save image
+        if: github.event_name != 'pull_request'
+        run: docker save "$IMAGE" | gzip > "image-${{ matrix.component }}.tar.gz"
+
+      - name: Upload image artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.component }}
+          path: image-${{ matrix.component }}.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
