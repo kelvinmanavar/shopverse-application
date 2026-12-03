@@ -36,6 +36,7 @@ jobs:
   prod:
     name: Prod
     needs: dev
+    if: vars.DEPLOY_PROD == 'true'
     uses: ./.github/workflows/deploy-env.yaml
     permissions:
       contents: read
