@@ -226,7 +226,11 @@ The deploy job prints pods, events, ExternalSecret status, and backend logs when
 
 ---
 ## Reference Video
-<video controls src="ShopVerse.mp4" title="Title"></video>
+
+
+https://github.com/user-attachments/assets/1b536df8-30a0-4a27-9b31-f4e889673f13
+
+
 ---
 
 ## License
