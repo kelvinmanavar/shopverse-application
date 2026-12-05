@@ -1,17 +1,32 @@
 # Dev environment (dev EKS cluster). Pipeline adds images and infra values.
 frontend:
   replicas: 1
-
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 128Mi
+      ephemeral-storage: 256Mi
 backend:
   replicas: 1
   frontendOrigin: https://dev.kmanavar.online
-
+  # Dev is lightly loaded: smaller request than limit (Burstable) is fine here.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 256Mi
+      ephemeral-storage: 128Mi
 secrets:
   jwt:
     secretName: shopverse/dev/jwt-secret
-
 httpRoute:
   hostnames:
     - dev.kmanavar.online
 database:
   name: appdb
+# Single replica in dev: autoscaling off (defaults), PDB is skipped automatically.

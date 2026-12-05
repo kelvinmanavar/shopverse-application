@@ -1,15 +1,47 @@
 # Prod environment (prod EKS cluster). Pipeline adds images and infra values.
+# Resource numbers are starting points: tune them from load tests / real usage
+# (kubectl top, Prometheus) before relying on them.
 frontend:
   replicas: 2
-
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 128Mi
+      ephemeral-storage: 256Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
 backend:
   replicas: 3
   frontendOrigin: https://kmanavar.online
-
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 256Mi
+      ephemeral-storage: 128Mi
+  goMemLimit: 224MiB
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+# Enable once kube-prometheus-stack is installed in the cluster.
+metrics:
+  enabled: false
 secrets:
   jwt:
     secretName: shopverse/prod/jwt-secret
-
 httpRoute:
   hostnames:
     - kmanavar.online
+# Hard zone spread in prod: pods must be spread across zones.
+topologySpread:
+  zoneWhenUnsatisfiable: DoNotSchedule

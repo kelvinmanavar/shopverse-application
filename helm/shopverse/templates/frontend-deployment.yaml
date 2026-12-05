@@ -6,7 +6,9 @@ metadata:
     {{- include "shopverse.labels" . | nindent 4 }}
     component: frontend
 spec:
+  {{- if not .Values.frontend.autoscaling.enabled }}
   replicas: {{ .Values.frontend.replicas }}
+  {{- end }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:
@@ -23,25 +25,45 @@ spec:
         app: shopverse
         component: frontend
     spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
         seccompProfile:
           type: RuntimeDefault
-      {{- include "shopverse.topologySpread" "frontend" | nindent 6 }}
+      {{- include "shopverse.topologySpread" (dict "component" "frontend" "root" .) | nindent 6 }}
       containers:
         - name: frontend
           image: {{ required "frontend.image is required" .Values.frontend.image | quote }}
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 80
+              containerPort: {{ .Values.frontend.containerPort }}
               protocol: TCP
-          # nginx:alpine starts as root and drops to the nginx user, so the
-          # container can't run as non-root without switching base image.
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # nginx-unprivileged writes its pid, cache and temp files under /tmp.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             {{- toYaml .Values.frontend.resources | nindent 12 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
           livenessProbe:
             httpGet:
               path: /health
@@ -52,3 +74,7 @@ spec:
               path: /health
               port: http
             periodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.frontend.tmpSizeLimit }}

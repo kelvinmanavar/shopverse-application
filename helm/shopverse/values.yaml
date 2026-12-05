@@ -12,12 +12,25 @@ frontend:
   image: ""            # set by pipeline: <registry>/<repo>:<git-sha>
   serviceName: shopverse-frontend-svc
   servicePort: 80
+  # nginx-unprivileged listens on 8080 (non-root cannot bind port 80).
+  containerPort: 8080
+  # Memory request == limit for predictable OOM behaviour. No CPU limit, to avoid throttling.
   resources:
     requests:
       cpu: 50m
-      memory: 64Mi
+      memory: 128Mi
+      ephemeral-storage: 64Mi
     limits:
       memory: 128Mi
+      ephemeral-storage: 256Mi
+  # Size cap for the /tmp emptyDir (nginx pid, cache and temp files).
+  tmpSizeLimit: 64Mi
+  # Used when autoscaling.enabled=false.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
 
 # ──────────────────────────────────────
 # Backend (Go API)
@@ -34,13 +47,31 @@ backend:
   # Annotations on the Deployment object, e.g. for Stakater Reloader:
   #   secret.reloader.stakater.com/reload: shopverse-secret
   deploymentAnnotations: {}
+  # Memory request == limit for predictable OOM behaviour. No CPU limit, to avoid throttling.
   resources:
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 256Mi
+      ephemeral-storage: 64Mi
     limits:
       memory: 256Mi
+      ephemeral-storage: 128Mi
+  # Soft memory target for the Go runtime, about 85-90% of the memory limit.
+  goMemLimit: 224MiB
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
 
+# ──────────────────────────────────────
+# Pod lifecycle
+# ──────────────────────────────────────
+# Keep serving for a few seconds after SIGTERM so the Gateway/Service
+# endpoints are removed before the process stops (avoids dropped requests
+# during rolling updates). Uses the native preStop sleep action (Kubernetes 1.30+).
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 10
 # ──────────────────────────────────────
 # Database (Amazon RDS for MySQL)
 # ──────────────────────────────────────
@@ -85,4 +116,41 @@ httpRoute:
 # ──────────────────────────────────────
 podDisruptionBudget:
   enabled: true
-  minAvailable: 1
+  maxUnavailable: 1
+# whenUnsatisfiable for the zone spread: ScheduleAnyway (soft) or DoNotSchedule (hard).
+# The node (hostname) spread is always soft.
+topologySpread:
+  zoneWhenUnsatisfiable: ScheduleAnyway
+# ──────────────────────────────────────
+# Metrics (Prometheus Operator)
+# ──────────────────────────────────────
+# Requires the ServiceMonitor CRD (kube-prometheus-stack, see monitoring.md).
+# Keep false until the monitoring stack is installed, or the release fails.
+metrics:
+  enabled: false
+  interval: 30s
+  path: /metrics
+  # Extra labels so Prometheus selects the ServiceMonitor if your Prometheus
+  # uses serviceMonitorSelector (kube-prometheus-stack: release: <helm release>).
+  serviceMonitorLabels: {}
+# ──────────────────────────────────────
+# Pod identity and network isolation
+# ──────────────────────────────────────
+# Dedicated ServiceAccount for the app pods (no API token, no IAM role).
+serviceAccount:
+  name: shopverse-app
+# Requires a CNI that enforces NetworkPolicy (e.g. VPC CNI with network policy enabled).
+networkPolicy:
+  enabled: true
+  # CIDR(s) allowed to reach the backend on its port directly. The Gateway (ALB)
+  # routes /api and /health straight to backend pod IPs, and its traffic comes
+  # from the VPC subnets. Tighten to your VPC / ALB subnet CIDRs.
+  gatewayCidrs:
+    - 0.0.0.0/0
+  # Namespace of Prometheus. Allowed to scrape the backend /metrics endpoint
+  # (only rendered when metrics.enabled=true).
+  monitoringNamespace: monitoring
+  # CIDR(s) the backend may reach on the database port (the RDS subnets / VPC CIDR).
+  # Default allows any destination on the DB port only.
+  databaseCidrs:
+    - 0.0.0.0/0

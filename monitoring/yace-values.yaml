@@ -1,0 +1,35 @@
+# Verify key names against the pinned chart version (`helm show values`).
+# Replace <ACCOUNT_ID>, <aws-region>. Add an AWS/RDS job for the database (see monitoring.md section 8).
+serviceAccount:
+  name: yace
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/shopverse-<env>-yace
+serviceMonitor:
+  enabled: true
+config: |-
+  apiVersion: v1alpha1
+  discovery:
+    jobs:
+      - type: AWS/ApplicationELB
+        regions: [<aws-region>]
+        period: 60
+        length: 300
+        metrics:
+          - { name: RequestCount,              statistics: [Sum] }
+          - { name: TargetResponseTime,        statistics: [Average, p95] }
+          - { name: HTTPCode_Target_2XX_Count, statistics: [Sum] }
+          - { name: HTTPCode_Target_4XX_Count, statistics: [Sum] }
+          - { name: HTTPCode_Target_5XX_Count, statistics: [Sum] }
+          - { name: HTTPCode_ELB_5XX_Count,    statistics: [Sum] }
+          - { name: HealthyHostCount,          statistics: [Average] }
+          - { name: UnHealthyHostCount,        statistics: [Average] }
+          - { name: ActiveConnectionCount,     statistics: [Sum] }
+      - type: AWS/RDS
+        regions: [<aws-region>]
+        period: 60
+        length: 300
+        metrics:
+          - { name: CPUUtilization,      statistics: [Average] }
+          - { name: DatabaseConnections, statistics: [Average] }
+          - { name: FreeStorageSpace,    statistics: [Average] }
+          - { name: FreeableMemory,      statistics: [Average] }
