@@ -3,8 +3,9 @@
 A production-ready 3-tier e-commerce web application built with React, Go (Fiber), and MySQL, deployed on AWS EKS using Helm charts.
 
 
+<img width="1672" height="941" alt="shopverseThumbnail" src="https://github.com/user-attachments/assets/d5a509e8-5dec-4fc3-9c45-b33d5db72766" />
 
-<img width="1280" height="720" alt="Shopverse project - Thumbnail" src="https://github.com/user-attachments/assets/fd0a3efe-aeb3-48dc-8912-714517580010" />
+
 
 ## Architecture:
 
