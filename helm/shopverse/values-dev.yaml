@@ -29,4 +29,7 @@ httpRoute:
     - dev.kmanavar.online
 database:
   name: appdb
+# kube-prometheus-stack is installed in this cluster: create the backend ServiceMonitor.
+metrics:
+  enabled: true
 # Single replica in dev: autoscaling off (defaults), PDB is skipped automatically.
