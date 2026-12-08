@@ -1,6 +1,8 @@
 {{- if .Values.podDisruptionBudget.enabled }}
 {{- range $component := list "frontend" "backend" }}
-{{- if gt (int (index $.Values $component).replicas) 1 }}
+{{- $c := index $.Values $component }}
+{{- $min := ternary $c.autoscaling.minReplicas $c.replicas $c.autoscaling.enabled }}
+{{- if gt (int $min) 1 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -10,7 +12,7 @@ metadata:
     {{- include "shopverse.labels" $ | nindent 4 }}
     component: {{ $component }}
 spec:
-  minAvailable: {{ $.Values.podDisruptionBudget.minAvailable }}
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
   selector:
     matchLabels:
       app: shopverse

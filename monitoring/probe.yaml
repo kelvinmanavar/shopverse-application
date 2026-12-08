@@ -1,0 +1,17 @@
+# Replace <shop-domain> (dev.kmanavar.online / kmanavar.online). /health is routed to the backend.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: shop-site
+  namespace: monitoring
+spec:
+  jobName: blackbox
+  interval: 60s
+  module: http_2xx
+  prober:
+    url: blackbox-prometheus-blackbox-exporter.monitoring.svc:9115
+  targets:
+    staticConfig:
+      static:
+        - https://<shop-domain>
+        - https://<shop-domain>/health

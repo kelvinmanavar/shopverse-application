@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 
+	"github.com/ansrivas/fiberprometheus/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/logger"
@@ -25,6 +26,14 @@ func main() {
 			return c.Status(code).JSON(fiber.Map{"error": err.Error()})
 		},
 	})
+
+	// Prometheus metrics (per-route request count, latency, in-flight).
+	// Registered before the logger so scrapes are not logged. /metrics is not
+	// routed by the Gateway HTTPRoute, so it is reachable only inside the cluster.
+	prom := fiberprometheus.New("shop-api")
+	prom.SetSkipPaths([]string{"/metrics", "/health"})
+	prom.RegisterAt(app, "/metrics")
+	app.Use(prom.Middleware)
 
 	app.Use(logger.New())
 	app.Use(recover.New())

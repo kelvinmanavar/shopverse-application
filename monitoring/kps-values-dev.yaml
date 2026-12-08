@@ -1,0 +1,16 @@
+# Dev overrides: smaller and shorter-lived. Use with: -f kps-values.yaml -f kps-values-dev.yaml
+prometheus:
+  prometheusSpec:
+    retention: 5d
+    retentionSize: 8GB
+    resources:
+      requests: { cpu: 150m, memory: 512Mi }
+      limits:   { memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 10Gi

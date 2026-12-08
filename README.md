@@ -3,15 +3,9 @@
 A production-ready 3-tier e-commerce web application built with React, Go (Fiber), and MySQL, deployed on AWS EKS using Helm charts.
 
 
+<img width="1672" height="941" alt="shopverseThumbnail" src="https://github.com/user-attachments/assets/d5a509e8-5dec-4fc3-9c45-b33d5db72766" />
 
-<img width="1280" height="720" alt="Shopverse project - Thumbnail" src="https://github.com/user-attachments/assets/fd0a3efe-aeb3-48dc-8912-714517580010" />
 
-
-## YouTube Video Link:
-
-```
-https://youtu.be/XQrJrf6pUvk?si=XGsLPOm6YC1AEJFk
-```
 
 ## Architecture:
 
@@ -176,129 +170,6 @@ kubectl -n shopverse run mysql-client --rm -it --restart=Never --image=mysql:8.0
 
 The pod reads the host from the `shopverse-config` ConfigMap and the credentials from `shopverse-secret`, so the password never shows up in your terminal or shell history. Running this needs permission to create and attach to pods. The CI deploy role doesn't have that permission, so use an admin or operator role.
 
-### Useful queries
-
-Once inside the MySQL shell (you'll see `mysql>` prompt):
-
-#### View all tables
-```sql
-SHOW TABLES;
-```
-This shows all 5 tables: `users`, `products`, `orders`, `order_items`, `cart_items`.
-
-#### View registered users
-```sql
-SELECT id, name, email, created_at FROM users;
-```
-Shows all users who registered through the app. Passwords are hashed with bcrypt so they are not shown here.
-
-#### View all products
-```sql
-SELECT id, name, category, price, original_price, rating, badge FROM products;
-```
-Lists all 28 seeded products with their category, pricing, rating, and badge info.
-
-#### View products grouped by category
-```sql
-SELECT category, COUNT(*) AS total_products,
-       ROUND(AVG(price), 2) AS avg_price,
-       ROUND(MIN(price), 2) AS min_price,
-       ROUND(MAX(price), 2) AS max_price
-FROM products
-GROUP BY category
-ORDER BY total_products DESC;
-```
-Shows product count and price stats per category (Electronics, Clothing, Accessories, Food & Drinks, Sports, Home & Living).
-
-#### View all orders with customer info
-```sql
-SELECT
-    o.id AS order_id,
-    u.name AS customer_name,
-    u.email AS customer_email,
-    o.total_amount,
-    o.status,
-    o.created_at AS order_date
-FROM orders o
-JOIN users u ON o.user_id = u.id
-ORDER BY o.created_at DESC;
-```
-**How this works:**
-- `JOIN users u ON o.user_id = u.id` links each order to the user who placed it
-- `ORDER BY o.created_at DESC` shows newest orders first
-- `o.status` shows the order status (e.g., pending, completed)
-
-#### View order items with product details
-```sql
-SELECT
-    oi.order_id,
-    p.name AS product_name,
-    p.category,
-    oi.quantity,
-    oi.price AS unit_price,
-    (oi.quantity * oi.price) AS subtotal
-FROM order_items oi
-JOIN products p ON oi.product_id = p.id
-ORDER BY oi.order_id, p.name;
-```
-**How this works:**
-- `order_items` stores what was purchased in each order
-- `JOIN products p ON oi.product_id = p.id` links item to its product details
-- `(oi.quantity * oi.price)` calculates the subtotal for each line item
-
-#### View complete order breakdown (orders + items together)
-```sql
-SELECT
-    o.id AS order_id,
-    u.name AS customer,
-    p.name AS product,
-    oi.quantity,
-    oi.price AS unit_price,
-    (oi.quantity * oi.price) AS subtotal,
-    o.total_amount AS order_total,
-    o.status,
-    o.created_at
-FROM orders o
-JOIN users u ON o.user_id = u.id
-JOIN order_items oi ON oi.order_id = o.id
-JOIN products p ON oi.product_id = p.id
-ORDER BY o.id, p.name;
-```
-This is the most complete view - joins 4 tables to show who ordered what, quantities, prices, and order status.
-
-#### View current cart items
-```sql
-SELECT
-    ci.id AS cart_item_id,
-    u.name AS customer,
-    p.name AS product,
-    p.category,
-    ci.quantity,
-    p.price AS unit_price,
-    (ci.quantity * p.price) AS subtotal
-FROM cart_items ci
-JOIN users u ON ci.user_id = u.id
-JOIN products p ON ci.product_id = p.id
-ORDER BY u.name;
-```
-Shows items currently in users' shopping carts (items that haven't been ordered yet).
-
-#### Dashboard summary
-```sql
-SELECT
-    (SELECT COUNT(*) FROM users) AS total_users,
-    (SELECT COUNT(*) FROM products) AS total_products,
-    (SELECT COUNT(*) FROM orders) AS total_orders,
-    (SELECT COALESCE(SUM(total_amount), 0) FROM orders) AS total_revenue,
-    (SELECT COUNT(*) FROM cart_items) AS items_in_carts;
-```
-A quick overview of the entire application's data - total users, products, orders, revenue, and active cart items.
-
-#### Exit MySQL shell
-```sql
-EXIT;
-```
-
 ---
 
 ## Project Structure
@@ -353,6 +224,13 @@ The deploy job prints pods, events, ExternalSecret status, and backend logs when
 | Backend logs `Database connection attempt ... failed` | RDS security group doesn't allow the EKS nodes/pods on 3306 | Infra repo security groups |
 | Smoke test fails but pods are Ready | HTTPRoute not accepted by the Gateway, or DNS/TLS not set up | `kubectl -n shopverse describe httproute shopverse` (look at `status.parents`) |
 | Backend errors after a few days, `Access denied for user` | RDS rotated the password; running pods still have the old one | Restart backend, or install Reloader (see `docs/cicd.md`) |
+
+---
+## Reference Video
+
+
+https://github.com/user-attachments/assets/1b536df8-30a0-4a27-9b31-f4e889673f13
+
 
 ---
 

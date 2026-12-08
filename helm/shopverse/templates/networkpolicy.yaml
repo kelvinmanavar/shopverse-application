@@ -1,0 +1,111 @@
+{{- if .Values.networkPolicy.enabled }}
+# Default: deny all ingress and egress for pods in this release's app.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shopverse-default-deny
+  labels:
+    {{- include "shopverse.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: shopverse
+  policyTypes: [Ingress, Egress]
+---
+# Frontend: accepts traffic from the Gateway (any source on the app port);
+# may call DNS and the backend only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shopverse-frontend
+  labels:
+    {{- include "shopverse.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: shopverse
+      component: frontend
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: {{ .Values.frontend.containerPort }}
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app: shopverse
+              component: backend
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+# Backend: accepts traffic from the frontend, the Gateway (ALB CIDRs) and, when metrics are on, Prometheus; may call DNS and the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shopverse-backend
+  labels:
+    {{- include "shopverse.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: shopverse
+      component: backend
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: shopverse
+              component: frontend
+      ports:
+        - port: 8080
+          protocol: TCP
+    # Gateway (ALB) -> backend pod IPs for /api and /health (target type "ip").
+    - from:
+        {{- range .Values.networkPolicy.gatewayCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - port: 8080
+          protocol: TCP
+    {{- if .Values.metrics.enabled }}
+    # Prometheus scrapes /metrics from the monitoring namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+      ports:
+        - port: 8080
+          protocol: TCP
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        {{- range .Values.networkPolicy.databaseCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - port: {{ int .Values.database.port }}
+          protocol: TCP
+{{- end }}

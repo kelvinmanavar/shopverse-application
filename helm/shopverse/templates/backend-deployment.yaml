@@ -10,7 +10,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
+  {{- if not .Values.backend.autoscaling.enabled }}
   replicas: {{ .Values.backend.replicas }}
+  {{- end }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:
@@ -30,14 +32,16 @@ spec:
         # Restart pods when non-secret config changes.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
-      {{- include "shopverse.topologySpread" "backend" | nindent 6 }}
+      {{- include "shopverse.topologySpread" (dict "component" "backend" "root" .) | nindent 6 }}
       containers:
         - name: backend
           image: {{ required "backend.image is required" .Values.backend.image | quote }}
@@ -50,6 +54,8 @@ spec:
             - configMapRef:
                 name: shopverse-config
           env:
+            - name: GOMEMLIMIT
+              value: {{ .Values.backend.goMemLimit | quote }}
             - name: DB_USER
               valueFrom:
                 secretKeyRef:
@@ -72,6 +78,10 @@ spec:
               drop: ["ALL"]
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.preStopSleepSeconds }}
           startupProbe:
             httpGet:
               path: /health

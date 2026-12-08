@@ -7,7 +7,7 @@ Browser ──HTTPS──> ALB (internet-facing, ACM certificate)        <- crea
                     │   :80  -> 301 redirect to HTTPS               from the Gateway "public-gateway"
                     │   :443 -> rules from the HTTPRoute "shopverse"
                     ├── /api/*, /health  -> backend pods  (pod IPs, port 8080)
-                    └── /*               -> frontend pods (pod IPs, port 80)
+                    └── /*               -> frontend pods (pod IPs, port 8080)
 ```
 
 | What | Where it's defined | Who applies it |

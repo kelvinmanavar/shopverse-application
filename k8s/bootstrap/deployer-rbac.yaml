@@ -14,6 +14,36 @@ metadata:
     # Lets a shared Gateway restrict allowedRoutes to labelled namespaces.
     shopverse.io/gateway-access: "true"
 ---
+# Admin-owned guardrails (the deployer role cannot change these).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: shopverse-defaults
+  namespace: shopverse
+spec:
+  limits:
+    - type: Container
+      # Applied only to containers that do not set their own values.
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      default:
+        memory: 256Mi
+      max:
+        memory: 1Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopverse-quota
+  namespace: shopverse
+spec:
+  hard:
+    pods: "40"
+    requests.cpu: "6"
+    requests.memory: 8Gi
+    limits.memory: 12Gi
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -29,6 +59,12 @@ rules:
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
