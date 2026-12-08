@@ -29,7 +29,7 @@ Variables used by most commands below:
 ```bash
 export AWS_REGION=ap-south-1 REGION=ap-south-1
 export CLUSTER=app-dev-eks ENV=dev
-export AWS_ACCOUNT_ID=756808989997 ACCOUNT_ID=756808989997
+export AWS_ACCOUNT_ID=XXXXXXXX ACCOUNT_ID=XXXXXXXX
 export APP_HOST=dev.kmanavar.online
 ```
 
