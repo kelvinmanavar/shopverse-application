@@ -43,4 +43,4 @@ serviceAccount:
   create: true
   name: loki
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/shopverse-<env>-loki-s3
+    eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<loki-role>

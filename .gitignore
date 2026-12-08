@@ -8,3 +8,4 @@ dist/
 *.tfstate.backup
 .terraform.lock.hcl
 docs/gateway-api copy.md
+install-commands.txt

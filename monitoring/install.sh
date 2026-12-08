@@ -16,11 +16,13 @@ ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 NS=monitoring
+# IAM role for the Loki service account. Override if your role has another name (e.g. LokiS3Role).
+LOKI_ROLE=${LOKI_ROLE:-shopverse-${ENV}-loki-s3}
 
 # Fill placeholders into a temp copy so the repo files stay generic.
 render() {
   sed -e "s|<region>|$REGION|g" -e "s|<aws-region>|$REGION|g" -e "s|<env>|$ENV|g" \
-      -e "s|<ACCOUNT_ID>|$ACCOUNT_ID|g" -e "s|<loki-bucket>|$LOKI_BUCKET|g" \
+      -e "s|<ACCOUNT_ID>|$ACCOUNT_ID|g" -e "s|<loki-role>|$LOKI_ROLE|g" -e "s|<loki-bucket>|$LOKI_BUCKET|g" \
       -e "s|<shop-domain>|$SHOP_DOMAIN|g" -e "s|<alerts-channel>|$ALERTS_CHANNEL|g" "$HERE/$1" > "$WORK/$1"
   echo "$WORK/$1"
 }
