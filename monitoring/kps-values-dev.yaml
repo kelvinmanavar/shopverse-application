@@ -14,3 +14,9 @@ prometheus:
           resources:
             requests:
               storage: 10Gi
+# Grafana is public in dev (monitoring/grafana-route.yaml). root_url makes redirects
+# and links use the public HTTPS hostname instead of localhost.
+grafana:
+  grafana.ini:
+    server:
+      root_url: https://grafana.<shop-domain>
