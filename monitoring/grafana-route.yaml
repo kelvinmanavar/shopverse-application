@@ -1,0 +1,44 @@
+# Exposes Grafana at https://grafana.<shop-domain> through the shared public Gateway.
+# Dev only: applied by `./install.sh grafana-route`, which is not in the default steps.
+# Prerequisites (MANUAL-STEPS.md G8):
+#   - the Gateway's ACM certificate covers grafana.<shop-domain> (for example *.dev.kmanavar.online)
+#   - the monitoring namespace has the label shopverse.io/gateway-access=true (install.sh sets it)
+#   - a Route 53 alias record grafana.<shop-domain> -> the Gateway's ALB
+#
+# The Gateway's default target group health check uses /health, which Grafana does not serve.
+# This overrides the health check for the Grafana Service only. The whole healthCheckConfig
+# block replaces the default one, so every field is set here. targetType is inherited (ip).
+apiVersion: gateway.k8s.aws/v1
+kind: TargetGroupConfiguration
+metadata:
+  name: kps-grafana
+  namespace: monitoring
+spec:
+  targetReference:
+    name: kps-grafana
+  defaultConfiguration:
+    healthCheckConfig:
+      healthCheckPath: /api/health
+      healthCheckProtocol: HTTP
+      healthCheckInterval: 15
+      healthyThresholdCount: 2
+      unhealthyThresholdCount: 3
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: public-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - grafana.<shop-domain>
+  rules:
+    - backendRefs:
+        - name: kps-grafana
+          port: 80

@@ -5,6 +5,7 @@
 #         KPS_VERSION=<x> LOKI_VERSION=<x> ALLOY_VERSION=<x> YACE_VERSION=<x> BLACKBOX_VERSION=<x> \
 #         ./monitoring/install.sh [step...]
 # Steps (default: all, in order): prereqs secrets kps yace blackbox loki alloy rules verify
+# Opt-in step, never run by default: grafana-route (public Grafana, dev only)
 # Pin chart versions: `helm search repo <chart> --versions | head`. Loki chart: grafana-community/loki (NOT grafana/loki).
 # Prerequisite not done here: an IRSA role shopverse-<env>-monitoring-secrets for ServiceAccount monitoring/monitoring-secrets that can read
 # the two Secrets Manager secrets named in external-secrets.yaml. External Secrets Operator must be installed.
@@ -68,7 +69,7 @@ secrets() {
 kps() {
   echo "== kube-prometheus-stack"
   local extra=()
-  [[ $ENV == dev ]] && extra=(-f "$HERE/kps-values-dev.yaml")
+  [[ $ENV == dev ]] && extra=(-f "$(render kps-values-dev.yaml)")
   helm upgrade --install kps prometheus-community/kube-prometheus-stack -n $NS --version "$KPS_VERSION" \
     -f "$(render kps-values.yaml)" "${extra[@]}" --wait --timeout 10m
 }
@@ -79,6 +80,13 @@ blackbox() { echo "== blackbox"; helm upgrade --install blackbox prometheus-comm
 loki()     { echo "== loki";     helm upgrade --install loki grafana-community/loki -n $NS --version "$LOKI_VERSION" -f "$(render loki-values.yaml)" --wait --timeout 10m; }
 alloy()    { echo "== alloy";    helm upgrade --install alloy grafana/alloy -n $NS --version "$ALLOY_VERSION" -f "$(render alloy-values.yaml)" --wait; }
 rules()    { echo "== alert rules"; kubectl apply -f "$HERE/alert-rules.yaml"; }
+# Opt-in (not in the default steps): public Grafana at https://grafana.$SHOP_DOMAIN. See MANUAL-STEPS.md G8.
+grafana-route() {
+  echo "== grafana route"
+  kubectl label namespace $NS shopverse.io/gateway-access=true --overwrite
+  kubectl apply -f "$(render grafana-route.yaml)"
+  kubectl -n $NS get httproute grafana
+}
 
 verify() {
   echo "== verify"

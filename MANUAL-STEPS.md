@@ -303,6 +303,7 @@ curl -sI "http://$APP_HOST/" | head -3      # 301 to HTTPS
 ```
 
 ### D5. Namespace and deployer RBAC [CONFIRMED, step 8]
+Re-apply this file whenever it changes. G7 added a rule for ServiceMonitors.
 
 ```bash
 kubectl apply -f k8s/bootstrap/deployer-rbac.yaml
@@ -394,7 +395,7 @@ The pipeline's kubectl version was also changed from v1.37.2 to v1.35.11 in `dep
 ## Part G. Monitoring stack and autoscaler (from the bastion, 5 Dec)
 
 Files are in `monitoring/`. They were moved to the bastion with git, because SSM does not support `scp`.
-
+kubectl -n shopverse get servicemonitor shopverse-backend
 ### G1. Checks on the existing cluster [CONFIRMED]
 
 ```bash
@@ -525,6 +526,134 @@ kubectl -n kube-system logs deploy/cluster-autoscaler-aws-cluster-autoscaler --t
 Optional steps from the same chat, with no evidence you ran them: raising the node group max size (`aws eks update-nodegroup-config ... maxSize=4`), tagging the Auto Scaling group, and requesting a vCPU quota increase (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --region ap-south-1 --desired-value 16`).
 
 Outcome: the autoscaler asked for a third node and AWS refused it with `VcpuLimitExceeded` (account limit of 8 vCPUs). The two `kps` PVCs (Prometheus, Alertmanager) did bind. The chats do not show that `yace`, `blackbox`, `loki`, `alloy` and `rules` finished installing.
+
+### G7. Scrape the backend with a ServiceMonitor (8 Dec)
+Do this after `kube-prometheus-stack` is running, because the chart's ServiceMonitor needs the `monitoring.coreos.com` CRDs.
+
+**1. Check Prometheus and the site probe [CONFIRMED].** All 12 jobs were `up`, and both blackbox probes returned `1`.
+
+```bash
+kubectl -n monitoring port-forward svc/kps-kube-prometheus-stack-prometheus 9090:9090 >/dev/null 2>&1 &
+sleep 2
+curl -s localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.health)\t\(.labels.job)\t\(.lastError)"' | sort | uniq -c
+curl -s 'localhost:9090/api/v1/query?query=probe_success' | jq -r '.data.result[] | "\(.value[1])\t\(.metric.instance)"'
+kill $!
+```
+
+**2. Turn on the ServiceMonitor [CONFIRMED].** Add a top-level key at the end of `helm/shopverse/values-dev.yaml`. It must not be indented under another key.
+
+```yaml
+metrics:
+  enabled: true
+```
+
+The first deploy after this failed with `cannot get resource "servicemonitors" in API group "monitoring.coreos.com"`. The `shopverse-deployer` Role did not allow ServiceMonitors.
+
+**3. Allow the deploy role to manage ServiceMonitors [SUGGESTED].** `k8s/bootstrap/deployer-rbac.yaml` now has this rule in the `shopverse-deployer` Role, after the `external-secrets.io` rule:
+
+```yaml
+  - apiGroups: [monitoring.coreos.com]
+    resources: [servicemonitors]
+    verbs: [get, list, watch, create, update, patch, delete]
+```
+
+The deploy role cannot change its own RBAC, so apply it from the bastion. Pull first, so you apply the updated file:
+
+```bash
+git pull origin develop
+grep -A3 monitoring.coreos.com k8s/bootstrap/deployer-rbac.yaml     # the rule must be there
+kubectl apply -f k8s/bootstrap/deployer-rbac.yaml
+kubectl auth can-i create servicemonitors -n shopverse --as=x --as-group=shopverse-deployers   # expect "yes"
+```
+
+The first `can-i` check returned `no`, because the bastion still had the old file. Do the same on the prod cluster before you set `metrics.enabled: true` in `values-prod.yaml`.
+
+**4. Redeploy and check the target [SUGGESTED].** Re-run **Actions > CD > Run workflow**, then:
+
+```bash
+kubectl -n shopverse get servicemonitor shopverse-backend
+kubectl -n monitoring port-forward svc/kps-kube-prometheus-stack-prometheus 9090:9090 >/dev/null 2>&1 &
+sleep 2
+curl -s localhost:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.labels.job | test("shopverse")) | "\(.health)\t\(.scrapeUrl)\t\(.lastError)"'
+kill $!
+```
+
+Expect one `up` target that scrapes `/metrics` on the backend Service. Prometheus picks up the ServiceMonitor without extra labels, because `kps-values.yaml` sets `serviceMonitorSelectorNilUsesHelmValues: false`. The chart's NetworkPolicy already allows scrapes from the `monitoring` namespace.
+
+### G8. Public Grafana at `https://grafana.dev.kmanavar.online` (dev only) [SUGGESTED]
+Grafana shows both metrics (Prometheus data source) and logs (Loki data source). It reuses the app's Gateway and ALB. The login page is public, which is accepted for dev. Do not run this on prod.
+
+Repo files: `monitoring/grafana-route.yaml` (HTTPRoute and a Grafana health check on `/api/health`), the `grafana-route` step in `install.sh`, and `root_url` in `kps-values-dev.yaml`.
+
+**1. Certificate that covers the new hostname.** The D2 certificate covers only `dev.kmanavar.online`. Request one that also covers `*.dev.kmanavar.online`. Both names use the same validation record, so you create one CNAME.
+
+```bash
+export ACM_CERT_ARN=$(aws acm request-certificate --region $AWS_REGION \
+  --domain-name "$APP_HOST" --subject-alternative-names "*.$APP_HOST" \
+  --validation-method DNS --query CertificateArn --output text)
+sleep 15
+read -r VAL_NAME VAL_VALUE < <(aws acm describe-certificate --region $AWS_REGION \
+  --certificate-arn "$ACM_CERT_ARN" \
+  --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Name,Value]' --output text)
+echo "ZONE_ID=[$ZONE_ID] VAL_NAME=[$VAL_NAME] VAL_VALUE=[$VAL_VALUE]"
+aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" --change-batch "{
+  \"Changes\": [{ \"Action\": \"UPSERT\", \"ResourceRecordSet\": {
+    \"Name\": \"$VAL_NAME\", \"Type\": \"CNAME\", \"TTL\": 300,
+    \"ResourceRecords\": [{ \"Value\": \"$VAL_VALUE\" }] } }] }"
+aws acm wait certificate-validated --region $AWS_REGION --certificate-arn "$ACM_CERT_ARN"
+```
+
+If the validation record already exists from D2, the UPSERT leaves it unchanged.
+
+**2. Point the Gateway at the new certificate.** The app keeps working, because the new certificate also covers `dev.kmanavar.online`.
+
+```bash
+envsubst '$ACM_CERT_ARN' < k8s/gateway/gateway.yaml | kubectl apply -f -
+aws elbv2 describe-listeners --region $AWS_REGION --load-balancer-arn $(aws elbv2 describe-load-balancers \
+  --region $AWS_REGION --query "LoadBalancers[?DNSName=='$(kubectl -n gateway-system get gateway public-gateway \
+  -o jsonpath='{.status.addresses[0].value}')'].LoadBalancerArn" --output text) \
+  --query "Listeners[?Port==\`443\`].Certificates[].CertificateArn" --output text    # should print the new ARN
+```
+
+Delete the old D2 certificate only after the listener shows the new ARN.
+
+**3. Re-run kube-prometheus-stack (for `root_url`) and add the route.** Use the G5 variables, including `SHOP_DOMAIN=dev.kmanavar.online`.
+
+```bash
+git pull origin develop
+cd monitoring
+kubectl -n monitoring get svc kps-grafana     # the route expects this name and port 80
+./install.sh kps grafana-route
+kubectl -n monitoring get httproute grafana -o jsonpath='{.status.parents[0].conditions[*].type}={.status.parents[0].conditions[*].status}'; echo
+```
+
+The route conditions should show `Accepted` and `ResolvedRefs` as `True`.
+
+**4. DNS record for the new hostname.** Same as D4, with another name.
+
+```bash
+ALB_DNS=$(kubectl -n gateway-system get gateway public-gateway -o jsonpath='{.status.addresses[0].value}')
+ALB_ZONE_ID=$(aws elbv2 describe-load-balancers --region $AWS_REGION \
+  --query "LoadBalancers[?DNSName=='${ALB_DNS}'].CanonicalHostedZoneId" --output text)
+aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" --change-batch "{
+  \"Changes\": [{ \"Action\": \"UPSERT\", \"ResourceRecordSet\": {
+    \"Name\": \"grafana.$APP_HOST\", \"Type\": \"A\",
+    \"AliasTarget\": { \"HostedZoneId\": \"$ALB_ZONE_ID\", \"DNSName\": \"$ALB_DNS\",
+                       \"EvaluateTargetHealth\": false } } }] }"
+```
+
+**5. Check.**
+
+```bash
+dig +short grafana.dev.kmanavar.online
+curl -s https://grafana.dev.kmanavar.online/api/health     # {"database":"ok",...}
+```
+
+Open `https://grafana.dev.kmanavar.online` and log in as `admin` with the password from `shopverse/dev/grafana-admin`. Metrics: **Dashboards**, or **Explore > Prometheus**. Logs: **Explore > Loki**, for example `{namespace="shopverse"}`.
+
+If you get a `502` or `503`, check the target group health in the EC2 console (Load Balancers > the ALB > the `monitoring/kps-grafana` target group). Unhealthy targets mean the health check or the security group rule for pod port 3000 is wrong.
+
+To remove public access: `kubectl delete -f` the rendered `grafana-route.yaml` and delete the `grafana` Route 53 record.
 
 ---
 
