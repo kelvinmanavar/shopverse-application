@@ -72,6 +72,10 @@ rules:
   - apiGroups: [external-secrets.io]
     resources: [externalsecrets, secretstores]
     verbs: [get, list, watch, create, update, patch, delete]
+  # ServiceMonitor (only rendered when metrics.enabled=true).
+  - apiGroups: [monitoring.coreos.com]
+    resources: [servicemonitors]
+    verbs: [get, list, watch, create, update, patch, delete]
   # Read-only, for helm --wait and failure diagnostics.
   - apiGroups: [apps]
     resources: [replicasets]
