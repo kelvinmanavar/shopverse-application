@@ -1,7 +1,6 @@
 # ShopVerse - Full-Stack E-Commerce Application
 
-A production-ready 3-tier e-commerce web application built with React, Go (Fiber), and MySQL, deployed on AWS EKS using Helm charts.
-
+A production-ready, DevSecOps-hardened 3-tier e-commerce web application built with React, Go (Fiber), and MySQL, deployed on AWS EKS via Helm charts.
 
 <img width="1672" height="941" alt="shopverseThumbnail" src="https://github.com/user-attachments/assets/d5a509e8-5dec-4fc3-9c45-b33d5db72766" />
 
@@ -177,6 +176,7 @@ The pod reads the host from the `shopverse-config` ConfigMap and the credentials
 ```
 shopverse/
 ├── frontend/                    # React + TailwindCSS (Vite), served by nginx
+│   ├── src/                     # App.jsx, main.jsx, pages/, components/
 │   ├── Dockerfile               # Node 22 build -> nginx
 │   └── nginx.conf               # SPA routing + /api proxy to shopverse-backend-svc
 ├── backend/                     # Go + Fiber REST API
@@ -184,22 +184,39 @@ shopverse/
 │   ├── internal/                # handlers, models, database (migrations + seed), middleware (JWT)
 │   └── Dockerfile               # Go build -> distroless (non-root)
 ├── helm/shopverse/              # Helm chart
+│   ├── Chart.yaml               # Chart metadata
 │   ├── values.yaml              # Shared defaults
 │   ├── values-dev.yaml          # Dev overrides (dev.kmanavar.online)
 │   ├── values-prod.yaml         # Prod overrides (kmanavar.online)
 │   └── templates/
+│       ├── _helpers.tpl             # Shared template helpers
 │       ├── configmap.yaml           # DB host/port/name, CORS origin
 │       ├── external-secret.yaml     # ServiceAccount (IRSA) + SecretStore + ExternalSecret
+│       ├── serviceaccount.yaml      # Application ServiceAccount
 │       ├── backend-deployment.yaml
 │       ├── backend-service.yaml     # ClusterIP
 │       ├── frontend-deployment.yaml
 │       ├── frontend-service.yaml    # ClusterIP
 │       ├── httproute.yaml           # Gateway API routing
-│       └── pdb.yaml                 # PodDisruptionBudgets (when replicas > 1)
+│       ├── hpa.yaml                 # HorizontalPodAutoscalers (when autoscaling is enabled)
+│       ├── pdb.yaml                 # PodDisruptionBudgets (when replicas > 1)
+│       ├── networkpolicy.yaml       # Default-deny plus allow rules (when enabled)
+│       └── servicemonitor.yaml      # Prometheus ServiceMonitor (when metrics are enabled)
 ├── k8s/bootstrap/
 │   └── deployer-rbac.yaml       # One-time: namespace + least-privilege RBAC for CI
 ├── k8s/gateway/
 │   └── gateway.yaml             # One-time: GatewayClass, Gateway (ALB), HTTP->HTTPS redirect
+├── monitoring/                  # Metrics, logs and alerting stack (see monitoring.md)
+│   ├── install.sh               # Installs the stack on one cluster, step by step
+│   ├── kps-values.yaml          # kube-prometheus-stack values
+│   ├── kps-values-dev.yaml      # Dev overrides (shorter retention)
+│   ├── loki-values.yaml         # Loki (logs, S3 storage)
+│   ├── alloy-values.yaml        # Alloy log collector
+│   ├── yace-values.yaml         # YACE (CloudWatch exporter)
+│   ├── external-secrets.yaml    # Grafana admin + Slack webhook from Secrets Manager
+│   ├── alert-rules.yaml         # PrometheusRule alerts
+│   ├── probe.yaml               # Blackbox probe for /health
+│   └── grafana-route.yaml       # Optional public Grafana route (dev only)
 ├── .github/workflows/
 │   ├── ci.yaml                  # PR checks; called by CD
 │   ├── cd.yaml                  # main -> dev -> prod (approval)
@@ -207,7 +224,11 @@ shopverse/
 ├── docs/
 │   ├── gateway-api.md           # One-time Gateway API / ALB / TLS / DNS setup
 │   └── cicd.md                  # One-time CI/CD + cluster setup
+├── monitoring.md                # Monitoring design and setup guide
+├── MANUAL-STEPS.md              # Manual steps done on the bastion and cluster (dev)
 ├── docker-compose.yml           # Local development (includes a local MySQL)
+├── ShopVerse.mp4                # Demo video
+├── LICENSE
 └── README.md
 ```
 
