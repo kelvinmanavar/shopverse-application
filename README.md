@@ -250,7 +250,7 @@ The deploy job prints pods, events, ExternalSecret status, and backend logs when
 ## Reference Video
 
 
-https://github.com/user-attachments/assets/1b536df8-30a0-4a27-9b31-f4e889673f13
+https://youtu.be/on73AKQvmUo
 
 
 ---
