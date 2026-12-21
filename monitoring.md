@@ -949,11 +949,3 @@ LBC's Gateway API support is newer than its Ingress support. Check the LBC docs 
 | "Target down" alerts for etcd, scheduler, controller-manager | Control plane components are not exposed on EKS | Keep them disabled in `kps-values.yaml` |
 | No logs in Loki | Alloy cannot reach Loki, or relabel/RBAC problem | `kubectl -n monitoring logs ds/alloy` |
 
----
-
-## 18. Cost notes
-
-- Expect roughly **1.5-3 GB RAM and about 1 vCPU** for the whole stack at modest volume, so usually one extra `t3.large` or `m5.large` node.
-- Realistic infrastructure cost is **about $30-80 per month** for a modest cluster (extra node or part of one, EBS, a few dollars of S3, CloudWatch API calls).
-- Biggest levers: filter logs in Alloy, keep Prometheus retention at 15 days, limit metric cardinality (watch `prometheus_tsdb_head_series`), keep the YACE metric list short, use S3 lifecycle rules, and use Spot nodes or scale down when the test cluster is idle.
-- A dedicated tools Gateway adds an ALB (roughly $16-25 per month). Use port-forward or a VPN in the test phase if you want to avoid that.

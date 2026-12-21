@@ -20,19 +20,19 @@ push to main  -> cd.yaml : ci.yaml -> dev (automatic) -> prod (manual approval)
 
 Check these before the first run:
 
-- [ ] Two EKS clusters (dev, prod), each with an **IAM OIDC provider** (needed for IRSA).
-- [ ] **Gateway API** CRDs (standard channel, `gateway.networking.k8s.io/v1`), a Gateway controller, and a **Gateway** on each cluster that:
+-  Two EKS clusters (dev, prod), each with an **IAM OIDC provider** (needed for IRSA).
+- **Gateway API** CRDs (standard channel, `gateway.networking.k8s.io/v1`), a Gateway controller, and a **Gateway** on each cluster that:
   - has an HTTPS listener with a TLS certificate for the environment's hostname,
   - allows routes from the `shopverse` namespace (`allowedRoutes.namespaces.from: Selector` with label `shopverse.io/gateway-access: "true"`, or `All`),
   - redirects HTTP to HTTPS. That redirect belongs on the Gateway, not in this chart.
-- [ ] **DNS** records for `dev.kmanavar.online` and `kmanavar.online` pointing to each Gateway's load balancer.
+- **DNS** records for `dev.kmanavar.online` and `kmanavar.online` pointing to each Gateway's load balancer.
 
   [docs/gateway-api.md](gateway-api.md) covers the Gateway, certificate, and DNS items step by step (AWS Load Balancer Controller + ACM + Route 53), using [`k8s/gateway/gateway.yaml`](../k8s/gateway/gateway.yaml).
-- [ ] **External Secrets Operator** installed on both clusters (provides `external-secrets.io/v1`).
-- [ ] **RDS for MySQL** for each environment, with a database named `shopverse` and the master credentials stored in Secrets Manager (RDS-managed secret, JSON keys `username` and `password`).
-- [ ] The RDS security group allows port 3306 from the EKS nodes or pods.
-- [ ] The four ECR repositories listed above. Turn on **tag immutability** and **scan on push**.
-- [ ] One GitHub OIDC IAM role per environment (see step 1).
+- **External Secrets Operator** installed on both clusters (provides `external-secrets.io/v1`).
+- **RDS for MySQL** for each environment, with a database named `shopverse` and the master credentials stored in Secrets Manager (RDS-managed secret, JSON keys `username` and `password`).
+- The RDS security group allows port 3306 from the EKS nodes or pods.
+- The four ECR repositories listed above. Turn on **tag immutability** and **scan on push**.
+- One GitHub OIDC IAM role per environment (see step 1).
 
 ---
 

@@ -1,6 +1,6 @@
 # Manual steps performed on the bastion and the EKS cluster (dev)
 
-This file lists every step that was done by hand, outside the GitHub pipelines and outside the infra repo's Terraform. It is built from the Kiro chat sessions for this project (17 Nov to 7 Dec). Only the dev environment was set up. Nothing in the chats shows prod being touched.
+This file lists every step that was done by hand, outside the GitHub pipelines and outside the infra repo's Terraform. 
 
 ## How to read this
 
@@ -15,14 +15,14 @@ Where a command appears in more than one chat, the corrected version is used (IR
 
 | Item | Value |
 |---|---|
-| AWS account | `756808989997` |
+| AWS account | `<ACCOUNT_ID>` |
 | Region | `ap-south-1` |
 | EKS cluster | `app-dev-eks`, Kubernetes 1.35, API endpoint private only, access entries (no `aws-auth`) |
-| Nodes | `app-dev-ng`, managed group, `t3.small`, min 2, max 3 |
+| Nodes | `app-dev-ng`, managed group, `m7i-flex.large`, min 2, max 3 |
 | Bastion | Amazon Linux (`ec2-user@ip-10-0-0-204`), reached through SSM only, instance role `app-dev-bastion-role` |
 | Runner EC2 | Ubuntu (`ip-10-0-0-79`), user `runner`, runner name `shopverse-dev` |
 | RDS | MySQL, database `appdb`, master secret `rds!db-fc5664af-...` (managed by RDS) |
-| Domain | `kmanavar.online` bought at Hostinger, DNS hosted in Route 53 |
+| Domain | `kmanavar.online` DNS hosted in Route 53 |
 
 Variables used by most commands below:
 
@@ -38,7 +38,7 @@ export APP_HOST=dev.kmanavar.online
 ## Part A. Bastion host
 
 ### A1. Install tools [CONFIRMED]
-Source: `install-commands`. The first version pinned kubectl v1.30, which is outside the supported range for a 1.35 cluster. Use 1.34 to 1.36.
+kubectl v1.35 supported for a 1.35 cluster. We can use 1.34 to 1.36.
 
 ```bash
 sudo dnf install -y curl unzip jq git gettext      # gettext provides envsubst
@@ -65,7 +65,7 @@ sudo mv /tmp/eksctl /usr/local/bin && eksctl version
 ```
 
 ### A2. Let the bastion role call `eks:DescribeCluster` [CONFIRMED]
-`aws eks update-kubeconfig` failed with `AccessDeniedException` because `app-dev-bastion-role` had no EKS policy. Run this from an identity that can edit IAM.
+If `aws eks update-kubeconfig` failed with `AccessDeniedException` then run A2, A3 steps. `app-dev-bastion-role` had no EKS policy. Run this from an identity that can edit IAM.
 
 ```bash
 cat > eks-describe-policy.json <<'EOF'
@@ -74,7 +74,7 @@ cat > eks-describe-policy.json <<'EOF'
   "Statement": [{
     "Effect": "Allow",
     "Action": ["eks:DescribeCluster"],
-    "Resource": "arn:aws:eks:ap-south-1:756808989997:cluster/app-dev-eks"
+    "Resource": "arn:aws:eks:ap-south-1:<ACCOUNT_ID>:cluster/app-dev-eks"
   }]
 }
 EOF
@@ -89,10 +89,10 @@ The chat gave these commands for the "Unauthorized" error that follows A2. Later
 
 ```bash
 aws eks create-access-entry --cluster-name app-dev-eks --region ap-south-1 \
-  --principal-arn arn:aws:iam::756808989997:role/app-dev-bastion-role
+  --principal-arn arn:aws:iam::<ACCOUNT_ID>:role/app-dev-bastion-role
 
 aws eks associate-access-policy --cluster-name app-dev-eks --region ap-south-1 \
-  --principal-arn arn:aws:iam::756808989997:role/app-dev-bastion-role \
+  --principal-arn arn:aws:iam::<ACCOUNT_ID>:role/app-dev-bastion-role \
   --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
   --access-scope type=cluster
 ```
@@ -213,7 +213,7 @@ RDS_SECRET_ARN=$(aws rds describe-db-instances --region ap-south-1 \
 cat > trust.json <<EOF
 { "Version": "2012-10-17", "Statement": [{
   "Effect": "Allow",
-  "Principal": { "Federated": "arn:aws:iam::756808989997:oidc-provider/${OIDC}" },
+  "Principal": { "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/${OIDC}" },
   "Action": "sts:AssumeRoleWithWebIdentity",
   "Condition": { "StringEquals": {
     "${OIDC}:sub": "system:serviceaccount:shopverse:shopverse-secrets",
@@ -226,7 +226,7 @@ cat > perms.json <<EOF
   "Effect": "Allow",
   "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
   "Resource": ["${RDS_SECRET_ARN}",
-    "arn:aws:secretsmanager:ap-south-1:756808989997:secret:shopverse/dev/jwt-secret-*"] }] }
+    "arn:aws:secretsmanager:ap-south-1:<ACCOUNT_ID>:secret:shopverse/dev/jwt-secret-*"] }] }
 EOF
 aws iam put-role-policy --role-name app-dev-eso-role --policy-name read-shopverse-secrets \
   --policy-document file://perms.json
@@ -247,21 +247,19 @@ aws secretsmanager list-secrets --region ap-south-1 \
 The database is `appdb` (set in `helm/shopverse/values-dev.yaml`). The backend does not create the database. Check from a MySQL client pod in the cluster: `SHOW DATABASES;`.
 
 ### C5. RDS security group [SUGGESTED]
-The RDS security group must allow TCP 3306 from `app-dev-eks-node-sg`.
+The RDS security group must allow TCP 3306 from `the EKS cluster SG`.
 
 ---
 
 ## Part D. DNS, certificate, Gateway and namespace
 
-### D1. Point Hostinger at Route 53 [CONFIRMED]
-Done outside AWS. Copy the 4 NS records of the `kmanavar.online` hosted zone into Hostinger's nameserver settings, then check:
+### D1. check dns Route 53 [CONFIRMED]
 
 ```bash
 dig NS kmanavar.online +short
 ```
 
 ### D2. Request and validate the ACM certificate [CONFIRMED, step 5]
-You hit `MalformedInput ... expected UpdateHostedZoneCommentRequest`. The cause is an empty `$ZONE_ID`, `$VAL_NAME` or `$VAL_VALUE`. Check them before the Route 53 call.
 
 ```bash
 export ACM_CERT_ARN=$(aws acm request-certificate --region $AWS_REGION \
@@ -311,14 +309,14 @@ kubectl get ns shopverse --show-labels | grep gateway-access
 ```
 
 ### D6. EKS access entry for the GitHub deploy role [CONFIRMED]
-You said the entry for `app-dev-github-deploy-role` already exists.
+You said the entry for `app-dev-github-deploy-role` already exists. If not then follow below steps.
 
 ```bash
 aws eks create-access-entry --cluster-name app-dev-eks --region ap-south-1 \
-  --principal-arn arn:aws:iam::756808989997:role/app-dev-github-deploy-role \
+  --principal-arn arn:aws:iam::<ACCOUNT_ID>:role/app-dev-github-deploy-role \
   --kubernetes-groups shopverse-deployers --type STANDARD
 aws eks list-associated-access-policies --cluster-name app-dev-eks \
-  --principal-arn arn:aws:iam::756808989997:role/app-dev-github-deploy-role
+  --principal-arn arn:aws:iam::<ACCOUNT_ID>:role/app-dev-github-deploy-role
 ```
 
 ### D7. GitHub settings (browser, not bastion) [CONFIRMED]
@@ -388,8 +386,6 @@ kubectl -n shopverse describe secretstore shopverse-aws-secrets-manager
 kubectl -n shopverse logs deploy/shopverse-backend --previous
 ```
 
-The pipeline's kubectl version was also changed from v1.37.2 to v1.35.11 in `deploy-env.yaml`. That is a code change, not a manual step.
-
 ---
 
 ## Part G. Monitoring stack and autoscaler (from the bastion, 5 Dec)
@@ -420,7 +416,9 @@ aws s3api put-bucket-lifecycle-configuration --bucket shopverse-loki-logs --life
 
 ### G3. IAM roles for service accounts through eksctl [CONFIRMED]
 Three CloudFormation stacks exist (all `CREATE_COMPLETE`):
-`eksctl-app-dev-eks-addon-iamserviceaccount-monitoring-loki` (role `LokiS3Role`), `...-monitoring-yace` (role `shopverse-dev-yace`), `...-monitoring-monitoring-secrets` (role `shopverse-dev-monitoring-secrets`).
+app-dev-eks-addon-iamserviceaccount-
+monitoring-loki (role LokiS3Role), monitoring-yace (role shopverse-dev-yace), monitoring-monitoring-secrets (role shopverse-dev-monitoring-secrets).
+
 
 ```bash
 export LOKI_BUCKET=shopverse-loki-logs
@@ -490,9 +488,7 @@ kubectl -n monitoring get externalsecret
 ./install.sh kps yace blackbox loki alloy rules verify   # kps timed out, see G6
 ```
 
-### G6. Install failure and the autoscaler [CONFIRMED]
-`kps` timed out because the nodes hit the pod limit (`0/2 nodes are available: 2 Too many pods`, `t3.small` allows 11 pods). Cluster Autoscaler was installed to add a node.
-
+### G6. Install the autoscaler [CONFIRMED]
 ```bash
 kubectl -n monitoring get pods
 kubectl -n monitoring get pvc
@@ -522,11 +518,6 @@ helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler -n kube-
 
 kubectl -n kube-system logs deploy/cluster-autoscaler-aws-cluster-autoscaler --tail=30
 ```
-
-Optional steps from the same chat, with no evidence you ran them: raising the node group max size (`aws eks update-nodegroup-config ... maxSize=4`), tagging the Auto Scaling group, and requesting a vCPU quota increase (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --region ap-south-1 --desired-value 16`).
-
-Outcome: the autoscaler asked for a third node and AWS refused it with `VcpuLimitExceeded` (account limit of 8 vCPUs). The two `kps` PVCs (Prometheus, Alertmanager) did bind. The chats do not show that `yace`, `blackbox`, `loki`, `alloy` and `rules` finished installing.
-
 ### G7. Scrape the backend with a ServiceMonitor (8 Dec)
 Do this after `kube-prometheus-stack` is running, because the chart's ServiceMonitor needs the `monitoring.coreos.com` CRDs.
 
@@ -718,10 +709,3 @@ These came up in the chats but are not hand steps on the cluster or the bastion.
 - EKS cluster, node group, VPC, RDS, KMS key, EBS CSI add-on, OIDC provider, `app-dev-lb-controller-role`, `app-dev-bastion-role`, `app-dev-github-deploy-role`, ECR repositories (infra repo).
 - RDS master password rotation. It defaults to 7 days. To change it to 90 days, set `aws_secretsmanager_secret_rotation` with `automatically_after_days = 90` in the infra repo. A CLI change (`aws secretsmanager rotate-secret ... --rotation-rules '{"ScheduleExpression":"rate(90 days)"}' --no-rotate-immediately`) can be overwritten by the next apply. After a rotation, restart the backend (`kubectl -n shopverse rollout restart deploy/shopverse-backend`) or install Stakater Reloader.
 - App deployment (`helm upgrade --install`), image push to ECR and the smoke test (`cd.yaml`, `deploy-env.yaml`).
-
-## Gaps to check
-
-- The chats never show the final state of the `yace`, `blackbox`, `loki`, `alloy` and `rules` installs. Run `helm -n monitoring list -a` to see.
-- C2 (`app-dev-eso-role`) and A3 (bastion access entry) have no pasted proof. Verify them with `aws iam get-role --role-name app-dev-eso-role` and `aws eks list-access-entries --cluster-name app-dev-eks`.
-- The `docs/gateway-api.md` file still describes Pod Identity for the controller. Your cluster uses IRSA, so steps 3 and 4 in that file differ from what you ran (see B4 and B5).
-- Prod: none of these steps were run for the prod cluster.
